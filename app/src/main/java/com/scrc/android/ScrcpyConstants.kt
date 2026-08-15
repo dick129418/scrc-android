@@ -9,6 +9,14 @@ object ScrcpyConstants {
     const val CODEC_H264 = 0x68323634 // "h264"
     const val CODEC_H265 = 0x68323635 // "h265"
 
+    const val CODEC_OPUS = 0x6f707573 // "opus"
+    const val CODEC_AAC = 0x00616163 // "aac"
+    const val CODEC_RAW = 0x00726177 // "raw"
+    /** 服务端明确关闭音频（如被控 < Android 11） */
+    const val CODEC_DISABLED = 0
+    /** 服务端音频配置失败 */
+    const val CODEC_ERROR = 1
+
     const val MSG_INJECT_KEYCODE = 0
     const val MSG_INJECT_TEXT = 1
     const val MSG_INJECT_TOUCH_EVENT = 2

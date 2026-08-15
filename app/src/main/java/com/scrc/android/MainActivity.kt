@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
         binding.inputPort.setText(prefs.getString(KEY_PORT, "5555"))
         binding.inputMaxSize.setText(prefs.getString(KEY_CUSTOM_MAX, "1280"))
         binding.switchPowerSave.isChecked = prefs.getBoolean(KEY_POWER_SAVE, false)
+        binding.switchAudio.isChecked = prefs.getBoolean(KEY_AUDIO, true)
         binding.switchLowLatency.isChecked = prefs.getBoolean(KEY_LOW_LATENCY, false)
 
         val savedLabel = prefs.getString(KEY_PRESET, ResolutionPreset.ADAPT.label)
@@ -351,6 +352,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(MirrorActivity.EXTRA_PORT, config.port)
                 putExtra(MirrorActivity.EXTRA_MAX_SIZE, config.maxSize)
                 putExtra(MirrorActivity.EXTRA_POWER_SAVE, powerSave)
+                putExtra(MirrorActivity.EXTRA_AUDIO, binding.switchAudio.isChecked)
                 putExtra(MirrorActivity.EXTRA_NEW_DISPLAY, config.newDisplay)
                 putExtra(MirrorActivity.EXTRA_START_APP, config.startAppPackage)
                 putExtra(MirrorActivity.EXTRA_USB, config.usb)
@@ -376,6 +378,7 @@ class MainActivity : AppCompatActivity() {
             putString(KEY_PRESET, selectedPreset.label)
             putString(KEY_CUSTOM_MAX, customMax?.toString() ?: "1280")
             putBoolean(KEY_POWER_SAVE, powerSave)
+            putBoolean(KEY_AUDIO, binding.switchAudio.isChecked)
             putBoolean(KEY_APP_MODE, appMode)
             putString(KEY_PERF, selectedPerf.label)
             putInt(KEY_BITRATE, customBitRate)
@@ -632,6 +635,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_PRESET = "preset"
         private const val KEY_CUSTOM_MAX = "custom_max"
         private const val KEY_POWER_SAVE = "power_save"
+        private const val KEY_AUDIO = "audio"
         private const val KEY_APP_MODE = "app_mode"
         private const val KEY_PERF = "perf_preset"
         private const val KEY_BITRATE = "video_bitrate"

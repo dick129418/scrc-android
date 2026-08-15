@@ -429,6 +429,22 @@
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
 
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/switchAudio"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/label_audio"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/hint_audio"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnConnect"
             android:layout_width="match_parent"
