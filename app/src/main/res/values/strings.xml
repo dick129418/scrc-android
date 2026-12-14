@@ -50,6 +50,9 @@
     <string name="mod_win">Win</string>
     <string name="mod_status_fmt">组合键：%1$s</string>
     <string name="action_connect">连接并投屏</string>
+    <string name="hint_unlock_password">锁屏密码</string>
+    <string name="hint_unlock_password_help">连接时自动解锁，留空则不输入。只保存在本机。</string>
+    <string name="status_unlocking">正在解锁屏幕…</string>
     <string name="action_scan">扫描</string>
     <string name="action_scan_cancel">取消</string>
     <string name="action_otg_activate">OTG 激活</string>

@@ -100,6 +100,7 @@ class ScrcpySession(
                 dataDadb = createDadb(keyPair)
             }
 
+            unlockIfNeeded(dataDadb!!)
             listener.onStatus("正在推送 scrcpy-server …")
             ScrcpyServerFiles.push(context, dataDadb!!)
 
@@ -261,6 +262,22 @@ class ScrcpySession(
      * - scrcpy stay_awake：充电时改 stay_on_while_plugged_in（服务端 cleanup 会还原）
      * - 拉长 screen_off_timeout + svc power stayon：无线未充电时官方 stay_awake 无效
      */
+    private fun unlockIfNeeded(dadb: Dadb) {
+        val key = if (config.usb) {
+            UnlockPasswordStore.USB_KEY
+        } else {
+            UnlockPasswordStore.keyFor(host, port)
+        }
+        val password = UnlockPasswordStore.from(context).get(key)
+        if (password.isEmpty()) return
+        listener.onStatus("正在解锁屏幕…")
+        try {
+            ScreenUnlock.unlock(password) { cmd -> dadb.shell(cmd).output }
+        } catch (e: Exception) {
+            Log.w(TAG, "unlock skipped: ${e.message}")
+        }
+    }
+
     private fun enableStayAwake(dadb: Dadb) {
         try {
             dadb.shell("input keyevent KEYCODE_WAKEUP")

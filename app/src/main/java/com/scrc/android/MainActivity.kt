@@ -28,6 +28,9 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var historyStore: ConnectionHistoryStore
+    private lateinit var passwordStore: UnlockPasswordStore
+    private var passwordKey = ""
+    private var loadingPassword = false
     private var selectedPreset: ResolutionPreset = ResolutionPreset.ADAPT
     private var selectedPerf: PerformancePreset = PerformancePreset.BALANCED
     private var customBitRate = 8_000_000
@@ -44,6 +47,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         historyStore = ConnectionHistoryStore.from(this)
+        passwordStore = UnlockPasswordStore.from(this)
         val prefs = getSharedPreferences(ConnectionHistoryStore.PREFS, MODE_PRIVATE)
 
         binding.inputHost.setText(prefs.getString(KEY_HOST, "192.168.1."))
@@ -85,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateResolutionUi()
         setupPerformanceUi()
+        bindUnlockPassword()
         renderHistory()
 
         binding.btnConnect.setOnClickListener { connectCurrent() }
@@ -156,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         val maxSize = selectedPreset.resolveMaxSize(this, custom)
         val video = currentVideoOptions()
         val powerSave = binding.switchPowerSave.isChecked
+        rememberUnlockPassword(usb = true)
         persistPrefs(host = null, port = null, customMax = custom, powerSave = powerSave)
         binding.btnOtgActivate.isEnabled = false
         binding.btnOtgMirror.isEnabled = false
@@ -213,6 +219,7 @@ class MainActivity : AppCompatActivity() {
         val maxSize = selectedPreset.resolveMaxSize(this, custom)
         val video = currentVideoOptions()
         val powerSave = binding.switchPowerSave.isChecked
+        rememberUnlockPassword(usb = false)
         persistPrefs(host = host, port = port, customMax = custom, powerSave = powerSave)
         historyStore.remember(host, port)
         renderHistory()
@@ -444,6 +451,48 @@ class MainActivity : AppCompatActivity() {
             PerformancePreset.QUALITY -> getString(R.string.perf_hint_quality)
             PerformancePreset.CUSTOM -> getString(R.string.perf_hint_custom)
         }
+    }
+
+    private fun bindUnlockPassword() {
+        showUnlockPassword(unlockKey())
+        val reload = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val next = unlockKey()
+                if (next != passwordKey) showUnlockPassword(next)
+            }
+        }
+        binding.inputHost.addTextChangedListener(reload)
+        binding.inputPort.addTextChangedListener(reload)
+        binding.inputUnlockPassword.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (loadingPassword || passwordKey.isEmpty()) return
+                passwordStore.save(passwordKey, s?.toString().orEmpty())
+            }
+        })
+    }
+
+    private fun showUnlockPassword(key: String) {
+        loadingPassword = true
+        passwordKey = key
+        binding.inputUnlockPassword.setText(if (key.isEmpty()) "" else passwordStore.get(key))
+        loadingPassword = false
+    }
+
+    private fun unlockKey(): String {
+        val host = binding.inputHost.text?.toString()?.trim().orEmpty()
+        val port = binding.inputPort.text?.toString()?.toIntOrNull()
+        if (host.isEmpty() || port == null || port !in 1..65535) return UnlockPasswordStore.USB_KEY
+        return UnlockPasswordStore.keyFor(host, port)
+    }
+
+    private fun rememberUnlockPassword(usb: Boolean) {
+        val key = if (usb) UnlockPasswordStore.USB_KEY else unlockKey()
+        if (key.isEmpty()) return
+        passwordStore.save(key, binding.inputUnlockPassword.text?.toString().orEmpty())
     }
 
     private fun fillAddress(host: String, port: Int) {
