@@ -734,21 +734,32 @@ class MainActivity : AppCompatActivity() {
         a11yJob?.cancel()
         a11yJob = lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    link.use(applicationContext) { dadb ->
-                        val shell = { cmd: String -> dadb.shell(cmd).allOutput }
-                        RemoteA11y.list(shell)
-                    }
+                var failure: Throwable? = null
+                repeat(2) {
+                    val once = runCatching { readA11y(link) }
+                    once.onSuccess { return@withContext once }
+                    val err = once.exceptionOrNull() ?: return@withContext once
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    failure = err
                 }
+                Result.failure(failure ?: IllegalStateException("读取失败"))
             }
             if (DeviceLink.current !== link) return@launch
             result.onSuccess { renderA11y(link, it) }.onFailure {
                 a11yLoaded = false
                 binding.textA11ySummary.text = getString(R.string.a11y_failed, it.message ?: "")
-                if (isLinkError(it)) markDropped()
             }
         }
     }
+
+    private fun readA11y(link: DeviceLink): List<A11yService> =
+        link.useFresh(applicationContext) { dadb ->
+            val items = RemoteA11y.list { dadb.shell(it).allOutput }
+            val apps = runCatching { RemoteAppLister.listOn(applicationContext, dadb) }
+                .getOrDefault(emptyList())
+                .associateBy { it.packageName }
+            RemoteA11y.withAppNames(items, apps)
+        }
 
     private fun renderA11y(link: DeviceLink, items: List<A11yService>) {
         a11yLoaded = true
@@ -762,6 +773,7 @@ class MainActivity : AppCompatActivity() {
         for (item in items) {
             val row = inflater.inflate(R.layout.item_a11y_row, binding.listA11y, false)
             row.findViewById<TextView>(R.id.textA11yLabel).text = item.label
+            row.findViewById<TextView>(R.id.textA11yDetail).text = item.detail
             val sw = row.findViewById<MaterialSwitch>(R.id.switchA11y)
             var ignore = true
             sw.isChecked = item.enabled

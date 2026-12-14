@@ -5,6 +5,8 @@ data class A11yService(
     val packageName: String,
     val serviceId: String,
     val enabled: Boolean,
+    val system: Boolean = false,
+    val detail: String = "",
 )
 
 object RemoteA11y {
@@ -16,16 +18,42 @@ object RemoteA11y {
     private val lineRe = Regex("""(?m)^\s*([A-Za-z][\w.]*/\.?[A-Za-z$][\w.$]*)\s*$""")
 
     fun list(shell: (String) -> String): List<A11yService> {
-        val enabled = shell("settings get secure enabled_accessibility_services")
-        val brief = shell(
-            "cmd package query-services --brief -a android.accessibilityservice.AccessibilityService --user 0",
+        val raw = shell(
+            "settings get secure enabled_accessibility_services; echo '##A11Y##'; " +
+                "cmd package query-services --brief -a android.accessibilityservice.AccessibilityService --user 0",
         )
-        val source = if (parse(brief, "").isNotEmpty()) brief else shell("dumpsys accessibility")
-        return parse(source, enabled)
+        val enabled = raw.substringBefore("##A11Y##")
+        val brief = raw.substringAfter("##A11Y##", "")
+        val fromBrief = parse(brief, enabled)
+        if (fromBrief.isNotEmpty()) return fromBrief
+        return parse(shell("dumpsys accessibility"), enabled)
     }
+
+    fun withAppNames(items: List<A11yService>, apps: Map<String, DeviceApp>): List<A11yService> =
+        items.map { item ->
+            val app = apps[item.packageName]
+            val appName = app?.name?.trim().orEmpty()
+            val system = app?.system ?: looksSystem(item.packageName)
+            val serviceName = item.label
+            val label = when {
+                appName.isEmpty() -> serviceName
+                serviceName.isEmpty() || serviceName.equals(appName, true) -> appName
+                else -> "$appName · $serviceName"
+            }
+            item.copy(
+                label = label,
+                system = system,
+                detail = item.packageName,
+            )
+        }.sortedWith(
+            compareBy<A11yService> { it.system }
+                .thenByDescending { it.enabled }
+                .thenBy { it.label },
+        )
 
     fun parse(dump: String, enabledRaw: String): List<A11yService> {
         val ids = linkedSetOf<String>()
+        idRe.findAll(dump).forEach { addId(ids, it.value) }
         lineRe.findAll(dump).forEach { addId(ids, it.groupValues[1]) }
         serviceRe.findAll(dump).forEach { addId(ids, it.groupValues[1]) }
         componentRe.findAll(dump).forEach { addId(ids, it.groupValues[1]) }
@@ -37,8 +65,25 @@ object RemoteA11y {
                 packageName = id.substringBefore('/'),
                 serviceId = id,
                 enabled = enabled.any { sameService(it, id) },
+                system = looksSystem(id.substringBefore('/')),
+                detail = id.substringBefore('/'),
             )
-        }.sortedWith(compareByDescending<A11yService> { it.enabled }.thenBy { it.label })
+        }.sortedWith(
+            compareBy<A11yService> { it.system }
+                .thenByDescending { it.enabled }
+                .thenBy { it.label },
+        )
+    }
+
+    private fun looksSystem(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p.startsWith("com.android.") ||
+            p.startsWith("com.google.android.") ||
+            p.startsWith("com.miui.") ||
+            p.startsWith("com.xiaomi.") ||
+            p.startsWith("android.") ||
+            p.startsWith("miui.") ||
+            p == "com.milink.service"
     }
 
     fun setEnabled(shell: (String) -> String, serviceId: String, enable: Boolean) {
