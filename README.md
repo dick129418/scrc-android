@@ -58,3 +58,9 @@ APK：`app/build/outputs/apk/debug/app-debug.apk`
 - 需要被控端开启无线 ADB（非「两个普通 APK 点一下就连」）
 - Android 11+「无线调试」若未配对，可能连不上；优先用 `adb tcpip 5555`
 - 协议随 scrcpy 版本变化，升级 server 时需同步改客户端解析逻辑
+
+## 捐赠
+
+微信扫码支持开发：
+
+![微信收款码](docs/wechat-pay.jpg)
