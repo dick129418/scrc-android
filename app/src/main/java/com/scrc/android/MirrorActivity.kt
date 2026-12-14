@@ -2,6 +2,7 @@ package com.scrc.android
 
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -35,6 +36,7 @@ import kotlin.math.abs
 class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySession.Listener {
     companion object {
         const val EXTRA_HOST = "host"
+        const val EXTRA_DROP_LINK = "drop_link"
         const val EXTRA_PORT = "port"
         const val EXTRA_MAX_SIZE = "max_size"
         const val EXTRA_POWER_SAVE = "power_save"
@@ -131,8 +133,8 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         binding.btnKeyboard.setOnClickListener {
             if (keyboardOpen) hideKeyboardPanel() else showKeyboardPanel()
         }
-        binding.btnLockDisconnect.setOnClickListener { disconnect(screenOff = true) }
-        binding.btnDisconnect.setOnClickListener { disconnect(screenOff = false) }
+        binding.btnLockDisconnect.setOnClickListener { leaveMirror(dropLink = true) }
+        binding.btnDisconnect.setOnClickListener { leaveMirror(dropLink = false) }
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -161,7 +163,7 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         scheduleAutoCollapse()
     }
 
-    private fun disconnect(screenOff: Boolean) {
+    private fun leaveMirror(dropLink: Boolean) {
         userStopping = true
         mainHandler.removeCallbacks(autoCollapseRunnable)
         mainHandler.removeCallbacks(reconnectRunnable)
@@ -169,7 +171,8 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         clipboardBridge?.stop()
         val current = session
         session = null
-        current?.stop(screenOff)
+        current?.stop(screenOff = false)
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_DROP_LINK, dropLink))
         finish()
     }
 
