@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Scrcpy Android</string>
+    <string name="label_theme_light">白色主题</string>
     <string name="hint_host">IP</string>
     <string name="hint_port">端口</string>
     <string name="label_mode">投屏模式</string>
