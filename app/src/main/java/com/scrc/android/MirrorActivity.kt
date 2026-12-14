@@ -157,8 +157,9 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         mainHandler.removeCallbacks(reconnectRunnable)
         mainHandler.removeCallbacks(statsRunnable)
         clipboardBridge?.stop()
-        session?.stop(screenOff)
+        val current = session
         session = null
+        current?.stop(screenOff)
         finish()
     }
 

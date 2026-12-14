@@ -64,6 +64,7 @@ class ScrcpySession(
     private var sessionJob: Job = SupervisorJob()
     private var sessionScope = CoroutineScope(sessionJob + Dispatchers.IO)
     private val serverLog = AtomicReference("")
+    private val serverExited = AtomicBoolean(false)
     private var scid: Int = 0
 
     /** 连接前的息屏超时，断开时写回；null 表示未改动 */
@@ -86,6 +87,7 @@ class ScrcpySession(
         sessionJob = SupervisorJob()
         sessionScope = CoroutineScope(sessionJob + Dispatchers.IO)
         serverLog.set("")
+        serverExited.set(false)
         try {
             val keyPair = AdbKeyStore.getOrCreate(context)
             if (config.usb) {
@@ -212,12 +214,14 @@ class ScrcpySession(
         videoJob = null
         controlJob?.cancel()
         controlJob = null
-        shellDrainJob?.cancel()
-        shellDrainJob = null
-        // 普通断开恢复亮屏。锁屏断开先灭屏，等服务端 cleanup 结束后再补一次休眠。
-        try {
-            controlWriter?.setDisplayPowerSync(!screenOff)
-        } catch (_: Exception) {
+        if (!screenOff) {
+            shellDrainJob?.cancel()
+            shellDrainJob = null
+            // 服务端 cleanup 也会恢复，这里主动亮屏更稳妥
+            try {
+                controlWriter?.setDisplayPowerSync(true)
+            } catch (_: Exception) {
+            }
         }
         controlWriter?.close()
         controlWriter = null
@@ -230,28 +234,27 @@ class ScrcpySession(
             controlStream?.close()
         } catch (_: Exception) {
         }
+        videoStream = null
+        controlStream = null
+        if (screenOff) waitServerExit()
+        if (screenOff && !serverExited.get()) {
+            try {
+                shellStream?.close()
+            } catch (_: Exception) {
+            }
+            shellStream = null
+            waitServerExit()
+        }
+        shellDrainJob?.cancel()
+        shellDrainJob = null
         try {
             shellStream?.close()
         } catch (_: Exception) {
         }
-        videoStream = null
-        controlStream = null
         shellStream = null
-        // 先恢复息屏策略，再关 ADB。服务端 cleanup 会把屏幕重新点亮，所以要在它之后再休眠。
-        if (screenOff) {
-            try {
-                Thread.sleep(400)
-            } catch (_: InterruptedException) {
-            }
-        }
+        // 服务端退出时会把 stay_on 和亮屏写回去，必须等它结束后再锁屏
         restoreStayAwake(dataDadb)
-        if (screenOff) {
-            try {
-                dataDadb?.shell("input keyevent KEYCODE_SLEEP")
-            } catch (e: Exception) {
-                Log.w(TAG, "screen off failed: ${e.message}")
-            }
-        }
+        if (screenOff) turnScreenOff(dataDadb)
         val shared = dataDadb != null && dataDadb === shellDadb
         try {
             dataDadb?.close()
@@ -267,6 +270,36 @@ class ScrcpySession(
         shellDadb = null
         sessionJob.cancel()
         listener.onDisconnected(error)
+    }
+
+    /** 关掉视频通道后，服务端会跑 cleanup（重新亮屏、写回 stay_on）再退出。 */
+    private fun waitServerExit() {
+        val deadline = SystemClock.uptimeMillis() + 2000
+        while (!serverExited.get() && SystemClock.uptimeMillis() < deadline) {
+            try {
+                Thread.sleep(40)
+            } catch (_: InterruptedException) {
+                return
+            }
+        }
+        Log.i(TAG, "server exited before lock=${serverExited.get()}")
+    }
+
+    private fun turnScreenOff(dadb: Dadb?) {
+        if (dadb == null) return
+        try {
+            dadb.shell("svc power stayon false")
+            dadb.shell("input keyevent 223")
+            try {
+                Thread.sleep(200)
+            } catch (_: InterruptedException) {
+            }
+            val state = dadb.shell("dumpsys power | grep -m 1 mWakefulness=").output
+            Log.i(TAG, "after sleep: ${state.trim()}")
+            if (state.contains("Awake")) dadb.shell("input keyevent 26")
+        } catch (e: Exception) {
+            Log.w(TAG, "screen off failed: ${e.message}")
+        }
     }
 
     /**
@@ -365,7 +398,7 @@ class ScrcpySession(
         shellDrainJob = sessionScope.launch {
             val collected = StringBuilder()
             try {
-                while (isActive && running.get()) {
+                while (isActive) {
                     when (val packet = shell.read()) {
                         is AdbShellPacket.StdOut -> {
                             val text = String(packet.payload)
@@ -380,6 +413,7 @@ class ScrcpySession(
                             Log.w(TAG, "server err: ${text.trim()}")
                         }
                         is AdbShellPacket.Exit -> {
+                            serverExited.set(true)
                             val code = packet.payload[0].toInt()
                             collected.append("\nexit=$code")
                             serverLog.set(collected.toString())
