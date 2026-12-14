@@ -49,6 +49,7 @@ class ScrcpySession(
 
     private val running = AtomicBoolean(false)
     private val decoder = VideoDecoder()
+    private val audioDecoder = AudioDecoder()
 
     /** Separate ADB connections: shell drain must not share MessageQueue with video open(). */
     private var shellDadb: Dadb? = null
@@ -56,9 +57,11 @@ class ScrcpySession(
 
     private var shellStream: AdbShellStream? = null
     private var videoStream: AdbStream? = null
+    private var audioStream: AdbStream? = null
     private var controlStream: AdbStream? = null
     private var controlWriter: ControlMessageWriter? = null
     private var videoJob: Job? = null
+    private var audioJob: Job? = null
     private var controlJob: Job? = null
     private var shellDrainJob: Job? = null
     private var sessionJob: Job = SupervisorJob()
@@ -71,6 +74,19 @@ class ScrcpySession(
     private var savedScreenOffTimeout: String? = null
     private var stayAwakeApplied = false
 
+    /** cleanup=false 时需自行还原；null 表示未记录 */
+    private var savedStayOnWhilePluggedIn: String? = null
+
+    /**
+     * 为 true 时：断开后保持物理屏黑屏，并继续维持唤醒（不还原 stayon / 息屏超时）。
+     * 用户可用电源键主动亮屏。
+     */
+    @Volatile
+    private var keepDisplayOffOnStop = false
+
+    /** 本次会话是否禁用了 scrcpy cleanup（避免退出时强制亮屏） */
+    private var cleanupDisabled = false
+
     fun setSurface(surface: Surface?) {
         decoder.setSurface(surface)
     }
@@ -81,6 +97,14 @@ class ScrcpySession(
     fun control(): ControlMessageWriter? = controlWriter
 
     fun snapshotStats(): Pair<Int, Int> = decoder.snapshotStats()
+
+    fun setKeepDisplayOffOnStop(enabled: Boolean) {
+        keepDisplayOffOnStop = enabled
+    }
+
+    fun setAudioMuted(muted: Boolean) {
+        audioDecoder.setMuted(muted)
+    }
 
     suspend fun start() = withContext(Dispatchers.IO) {
         if (!running.compareAndSet(false, true)) return@withContext
@@ -127,12 +151,16 @@ class ScrcpySession(
             waitForServerReady(timeoutMs = if (config.isAppMode) 12_000 else 8_000)
 
             // tunnel_forward 协议顺序（与官方 client 一致）：
-            // 1) 先连 video  2) 再连 control（server 在 accept 完全部 socket 前不会 sendDeviceMeta）
-            // 3) 读 first socket 上的 dummy + device meta，再读 codec
+            // 1) video  2) audio  3) control（server 在 accept 完全部 socket 前不会 sendDeviceMeta）
+            // 随后读 first socket 上的 dummy + device meta，再读各流 codec
             listener.onStatus("正在建立视频通道 …")
             val video = openAbstractSocket(dataDadb!!, socketName, retries = 50)
             videoStream = video
             val videoSource = video.source
+
+            listener.onStatus("正在建立音频通道 …")
+            val audio = openAbstractSocket(dataDadb!!, socketName, retries = 30)
+            audioStream = audio
 
             listener.onStatus("正在建立控制通道 …")
             val control = openAbstractSocket(dataDadb!!, socketName, retries = 30)
@@ -165,6 +193,25 @@ class ScrcpySession(
             if (codecId == 0) throw IOException("设备关闭了视频流")
             if (codecId == 1) throw IOException("视频配置错误")
             decoder.setCodecId(codecId)
+
+            val audioCodecId = audio.source.readInt()
+            Log.i(TAG, "audioCodecId=0x${audioCodecId.toString(16)}")
+            when (audioCodecId) {
+                ScrcpyConstants.CODEC_DISABLED ->
+                    Log.i(TAG, "device disabled audio (need Android 11+)")
+                ScrcpyConstants.CODEC_ERROR ->
+                    Log.w(TAG, "audio configuration error, continue without audio")
+                else -> {
+                    try {
+                        audioDecoder.setCodecId(audioCodecId)
+                        audioJob = sessionScope.launch {
+                            demuxAudio(audio.source)
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "unsupported audio codec, continue without audio: ${e.message}")
+                    }
+                }
+            }
 
             // 官方 client 在建连后通过控制通道启动应用
             val pkg = config.startAppPackage?.trim().orEmpty()
@@ -212,22 +259,30 @@ class ScrcpySession(
         running.set(false)
         videoJob?.cancel()
         videoJob = null
+        audioJob?.cancel()
+        audioJob = null
         controlJob?.cancel()
         controlJob = null
+        val keepOff = keepDisplayOffOnStop
         if (!screenOff) {
             shellDrainJob?.cancel()
             shellDrainJob = null
-            // 服务端 cleanup 也会恢复，这里主动亮屏更稳妥
             try {
-                controlWriter?.setDisplayPowerSync(true)
+                // keepOff：断开前再关一次背光；否则主动亮屏（服务端 cleanup 也会恢复）
+                controlWriter?.setDisplayPowerSync(!keepOff)
             } catch (_: Exception) {
             }
         }
         controlWriter?.close()
         controlWriter = null
         decoder.release()
+        audioDecoder.release()
         try {
             videoStream?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            audioStream?.close()
         } catch (_: Exception) {
         }
         try {
@@ -235,6 +290,7 @@ class ScrcpySession(
         } catch (_: Exception) {
         }
         videoStream = null
+        audioStream = null
         controlStream = null
         if (screenOff) waitServerExit()
         if (screenOff && !serverExited.get()) {
@@ -252,9 +308,20 @@ class ScrcpySession(
         } catch (_: Exception) {
         }
         shellStream = null
-        // 服务端退出时会把 stay_on 和亮屏写回去，必须等它结束后再锁屏
-        restoreStayAwake(dataDadb)
-        if (screenOff) turnScreenOff(dataDadb)
+        if (screenOff) {
+            // 服务端退出时会把 stay_on 和亮屏写回去，必须等它结束后再锁屏
+            restoreStayAwake(dataDadb)
+            turnScreenOff(dataDadb)
+        } else if (keepOff) {
+            keepDisplayOffAndAwake(dataDadb)
+        } else {
+            restoreStayAwake(dataDadb)
+            if (cleanupDisabled) {
+                restoreStayOnWhilePluggedIn(dataDadb)
+            } else {
+                savedStayOnWhilePluggedIn = null
+            }
+        }
         val shared = dataDadb != null && dataDadb === shellDadb
         try {
             dataDadb?.close()
@@ -357,16 +424,82 @@ class ScrcpySession(
         }
     }
 
+    /**
+     * 断开后保持黑屏 + 唤醒：不还原 stayon / screen_off_timeout。
+     * 若会话启用了 cleanup，服务端退出会亮屏，需再用 ADB 关背光（勿用 stayon+SLEEP，会把屏点亮）。
+     */
+    private fun keepDisplayOffAndAwake(dadb: Dadb?) {
+        if (dadb == null) {
+            stayAwakeApplied = false
+            savedScreenOffTimeout = null
+            return
+        }
+        try {
+            if (cleanupDisabled) {
+                // 背光已由 SET_DISPLAY_POWER=0 关闭，且 cleanup 不会恢复；勿再 stayon（部分机型会亮屏）
+                dadb.shell("settings put system screen_off_timeout $SCREEN_OFF_TIMEOUT_KEEP_AWAKE")
+                dadb.shell("settings put global stay_on_while_plugged_in 7")
+            } else {
+                // 会话带 cleanup：退出后会亮屏，再关背光并维持唤醒
+                Thread.sleep(500)
+                turnDisplayPowerOff(dadb)
+                dadb.shell("settings put system screen_off_timeout $SCREEN_OFF_TIMEOUT_KEEP_AWAKE")
+                dadb.shell("settings put global stay_on_while_plugged_in 7")
+                dadb.shell("svc power stayon true")
+                Thread.sleep(200)
+                turnDisplayPowerOff(dadb)
+            }
+            Log.i(TAG, "kept display off and stay awake after stop (cleanupDisabled=$cleanupDisabled)")
+        } catch (e: Exception) {
+            Log.w(TAG, "keep display off and awake failed: ${e.message}")
+        } finally {
+            stayAwakeApplied = false
+            savedScreenOffTimeout = null
+            savedStayOnWhilePluggedIn = null
+        }
+    }
+
+    /** 关物理背光但尽量保持系统唤醒（等价于会话中的 SET_DISPLAY_POWER=0） */
+    private fun turnDisplayPowerOff(dadb: Dadb) {
+        // Android 15+ / 部分 HyperOS
+        val off = dadb.shell("cmd display power-off 0 2>/dev/null; cmd display set-display-power 0 0 2>/dev/null; true")
+        Log.i(TAG, "turnDisplayPowerOff: ${off.output.trim().ifEmpty { "(ok/empty)" }}")
+    }
+
+    private fun restoreStayOnWhilePluggedIn(dadb: Dadb?) {
+        val restore = savedStayOnWhilePluggedIn
+        savedStayOnWhilePluggedIn = null
+        if (restore == null || dadb == null) return
+        try {
+            dadb.shell("settings put global stay_on_while_plugged_in $restore")
+            Log.i(TAG, "restored stay_on_while_plugged_in=$restore")
+        } catch (e: Exception) {
+            Log.w(TAG, "restore stay_on_while_plugged_in failed: ${e.message}")
+        }
+    }
+
     private fun startServer(dadb: Dadb) {
+        // 保持黑屏：禁用 cleanup，否则退出时 CleanUp 会 setDisplayPower(true) 强制亮屏
+        cleanupDisabled = keepDisplayOffOnStop
+        if (cleanupDisabled) {
+            try {
+                val old = dadb.shell("settings get global stay_on_while_plugged_in").output.trim()
+                if (old.isNotEmpty() && old != "null") {
+                    savedStayOnWhilePluggedIn = old
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "read stay_on_while_plugged_in failed: ${e.message}")
+            }
+        }
         val cmd = buildString {
             append("CLASSPATH=${ScrcpyConstants.SERVER_REMOTE_PATH} app_process / ")
             append("com.genymobile.scrcpy.Server ${ScrcpyConstants.SERVER_VERSION} ")
             append("scid=%08x ".format(scid))
             append("log_level=info ")
-            append("audio=false ")
+            append("audio=true ")
             append("control=true ")
             append("tunnel_forward=true ")
-            append("cleanup=true ")
+            append(if (cleanupDisabled) "cleanup=false " else "cleanup=true ")
             append("stay_awake=true ")
             append("video_bit_rate=${config.videoBitRate.coerceAtLeast(100_000)} ")
             if (config.videoCodec != VideoCodecOption.H264.serverValue) {
@@ -495,6 +628,32 @@ class ScrcpySession(
             if (running.get()) {
                 Log.e(TAG, "video demux ended", e)
                 stopInternal(e.message)
+            }
+        }
+    }
+
+    private suspend fun demuxAudio(source: BufferedSource) {
+        val header = ByteArray(12)
+        try {
+            while (running.get()) {
+                source.readFully(header)
+                val bb = ByteBuffer.wrap(header)
+                val ptsAndFlags = bb.long
+                if ((ptsAndFlags and (1L shl 63)) != 0L) {
+                    continue
+                }
+                val size = bb.int
+                if (size < 0 || size > 1024 * 1024) {
+                    throw IOException("invalid audio packet size: $size")
+                }
+                val payload = source.readByteArray(size.toLong())
+                val config = (ptsAndFlags and (1L shl 62)) != 0L
+                val pts = ptsAndFlags and ((1L shl 61) - 1)
+                audioDecoder.decode(payload, config, pts)
+            }
+        } catch (e: Exception) {
+            if (running.get()) {
+                Log.e(TAG, "audio demux ended", e)
             }
         }
     }

@@ -1,11 +1,11 @@
-﻿# 编译 debug APK 并安装到控制端 161
+﻿# 编译 debug APK 并安装到控制端
 # 用法:
 #   .\build-and-install-161.ps1
-#   .\build-and-install-161.ps1 -Serial "192.168.0.161:5555"
+#   .\build-and-install-161.ps1 -Serial "192.168.0.147:5555"
 #   .\build-and-install-161.ps1 -SkipBuild   # 只安装已有 APK
 
 param(
-    [string]$Serial = "192.168.0.161:5555",
+    [string]$Serial = "192.168.0.55:5555",
     [switch]$SkipBuild
 )
 
@@ -14,6 +14,7 @@ Set-Location $PSScriptRoot
 
 $javaHome = "C:\Program Files\Android\Android Studio\jbr"
 $apk = Join-Path $PSScriptRoot "app\build\outputs\apk\debug\app-debug.apk"
+$packageId = "com.scrc.android"
 
 $adb = $null
 $adbPaths = @(
@@ -64,10 +65,40 @@ if ($state -ne "device") {
     Write-Error "设备未就绪: $Serial (state=$state)。请确认无线 ADB 已开启且同一网络。"
 }
 
-Write-Host "==> 安装 $apk ..." -ForegroundColor Cyan
-& $adb -s $Serial install -r $apk
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "adb install 失败 (exit $LASTEXITCODE)"
+function Invoke-Adb([string[]]$AdbArgs) {
+    # adb 失败时会写 stderr；避免 ErrorActionPreference=Stop 直接中断
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = & $adb @AdbArgs 2>&1 | ForEach-Object { "$_" }
+        return @{
+            ExitCode = $LASTEXITCODE
+            Output   = ($output -join [Environment]::NewLine)
+        }
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
 
-Write-Host "==> 完成" -ForegroundColor Green
+Write-Host "==> 安装 $apk ..." -ForegroundColor Cyan
+$result = Invoke-Adb @("-s", $Serial, "install", "-r", $apk)
+Write-Host $result.Output
+if ($result.ExitCode -eq 0) {
+    Write-Host "==> 完成" -ForegroundColor Green
+    exit 0
+}
+
+# debug 签名与机上已装版本不一致时，先卸载再装
+if ($result.Output -match "INSTALL_FAILED_UPDATE_INCOMPATIBLE") {
+    Write-Host "==> 签名不一致，卸载旧包 $packageId 后重装 ..." -ForegroundColor Yellow
+    $null = Invoke-Adb @("-s", $Serial, "uninstall", $packageId)
+    $retry = Invoke-Adb @("-s", $Serial, "install", $apk)
+    Write-Host $retry.Output
+    if ($retry.ExitCode -ne 0) {
+        Write-Error "adb install 失败 (exit $($retry.ExitCode))：$($retry.Output)"
+    }
+    Write-Host "==> 完成（已重装）" -ForegroundColor Green
+    exit 0
+}
+
+Write-Error "adb install 失败 (exit $($result.ExitCode))：$($result.Output)"

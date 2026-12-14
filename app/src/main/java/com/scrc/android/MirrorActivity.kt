@@ -38,6 +38,7 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         const val EXTRA_PORT = "port"
         const val EXTRA_MAX_SIZE = "max_size"
         const val EXTRA_POWER_SAVE = "power_save"
+        const val EXTRA_AUDIO = "audio"
         const val EXTRA_NEW_DISPLAY = "new_display"
         const val EXTRA_START_APP = "start_app"
         const val EXTRA_USB = "usb"
@@ -46,6 +47,7 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         const val EXTRA_VIDEO_CODEC = "video_codec"
         const val EXTRA_LOW_LATENCY = "low_latency"
         private const val KEY_POWER_SAVE = "power_save"
+        private const val KEY_AUDIO = "audio"
         private const val AUTO_COLLAPSE_MS = 3_000L
         private const val MAX_RECONNECT = 5
         private const val STATS_INTERVAL_MS = 1_000L
@@ -116,7 +118,15 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         binding.switchPowerSave.setOnCheckedChangeListener { _, checked ->
             persistPowerSave(checked)
             scheduleAutoCollapse()
+            session?.setKeepDisplayOffOnStop(checked)
             if (controlReady) applyDisplayPower(blackout = checked)
+        }
+        val preferAudio = intent.getBooleanExtra(EXTRA_AUDIO, true)
+        binding.switchAudio.isChecked = preferAudio
+        binding.switchAudio.setOnCheckedChangeListener { _, checked ->
+            persistAudio(checked)
+            scheduleAutoCollapse()
+            session?.setAudioMuted(!checked)
         }
         binding.btnKeyboard.setOnClickListener {
             if (keyboardOpen) hideKeyboardPanel() else showKeyboardPanel()
@@ -207,6 +217,7 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (controlReady &&
             !binding.inputRemote.isFocused &&
+            !binding.switchAudio.isChecked &&
             (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
         ) {
@@ -222,6 +233,8 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         if (userStopping || isFinishing) return
         val s = ScrcpySession(applicationContext, sessionConfig, this)
         session = s
+        s.setKeepDisplayOffOnStop(binding.switchPowerSave.isChecked)
+        s.setAudioMuted(!binding.switchAudio.isChecked)
         val surface = binding.surfaceView.holder.surface
         if (surface?.isValid == true) s.setSurface(surface)
         lifecycleScope.launch { s.start() }
@@ -275,7 +288,9 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
             clipboardBridge?.start()
             mainHandler.removeCallbacks(statsRunnable)
             mainHandler.post(statsRunnable)
-            if (binding.switchPowerSave.isChecked) applyDisplayPower(blackout = true)
+            val powerSave = binding.switchPowerSave.isChecked
+            session?.setKeepDisplayOffOnStop(powerSave)
+            if (powerSave) applyDisplayPower(blackout = true)
             expandOverlay(resetTimer = true)
         }
     }
@@ -571,6 +586,12 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
     private fun persistPowerSave(enabled: Boolean) {
         getSharedPreferences(ConnectionHistoryStore.PREFS, MODE_PRIVATE).edit {
             putBoolean(KEY_POWER_SAVE, enabled)
+        }
+    }
+
+    private fun persistAudio(enabled: Boolean) {
+        getSharedPreferences(ConnectionHistoryStore.PREFS, MODE_PRIVATE).edit {
+            putBoolean(KEY_AUDIO, enabled)
         }
     }
 
