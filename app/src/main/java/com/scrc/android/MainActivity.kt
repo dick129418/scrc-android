@@ -69,8 +69,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        AppTheme.apply(this)
         super.onCreate(savedInstanceState)
+        AppTheme.finishCut(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -194,6 +194,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindThemeSwitch(switch: MaterialSwitch) {
+        switch.isSaveEnabled = false
         switch.isChecked = AppTheme.isLight(this)
         switch.setOnCheckedChangeListener { _, checked ->
             if (checked != AppTheme.isLight(this)) AppTheme.setLight(this, checked)
