@@ -64,9 +64,14 @@
     <string name="tab_a11y">无障碍</string>
     <string name="action_pick_file">选择文件</string>
     <string name="action_install_local">安装本机应用</string>
+    <string name="action_pull_remote">取对方应用</string>
     <string name="action_install">安装</string>
     <string name="action_busy">请等当前操作结束</string>
-    <string name="file_hint">文件保存到对方的下载。安装包会接着安装。</string>
+    <string name="file_hint">传到对方的文件进对方下载，安装包会接着安装。取对方应用会把安装包存到本机下载。</string>
+    <string name="file_listing_remote">正在读取对方应用…</string>
+    <string name="file_pulling">正在保存对方的安装包…</string>
+    <string name="file_pulled">已保存到本机下载</string>
+    <string name="file_pulled_many">已保存 %1$d 个安装包到本机下载</string>
     <string name="file_sending">正在传到对方…</string>
     <string name="file_installing">正在安装…</string>
     <string name="file_installing_data">正在安装并传输数据…</string>

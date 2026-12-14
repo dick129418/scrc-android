@@ -13,13 +13,20 @@ object RemoteA11y {
     private val idRe = Regex("""[A-Za-z][\w.]*/\.?[A-Za-z$][\w.$]*""")
     private val labelRe = Regex("""nonLocalizedLabel=(?!null\b)(\S+)""")
 
-    fun list(shell: (String) -> String): List<A11yService> = parse(
-        shell("dumpsys accessibility"),
-        shell("settings get secure enabled_accessibility_services"),
-    )
+    private val lineRe = Regex("""(?m)^\s*([A-Za-z][\w.]*/\.?[A-Za-z$][\w.$]*)\s*$""")
+
+    fun list(shell: (String) -> String): List<A11yService> {
+        val enabled = shell("settings get secure enabled_accessibility_services")
+        val brief = shell(
+            "cmd package query-services --brief -a android.accessibilityservice.AccessibilityService --user 0",
+        )
+        val source = if (parse(brief, "").isNotEmpty()) brief else shell("dumpsys accessibility")
+        return parse(source, enabled)
+    }
 
     fun parse(dump: String, enabledRaw: String): List<A11yService> {
         val ids = linkedSetOf<String>()
+        lineRe.findAll(dump).forEach { addId(ids, it.groupValues[1]) }
         serviceRe.findAll(dump).forEach { addId(ids, it.groupValues[1]) }
         componentRe.findAll(dump).forEach { addId(ids, it.groupValues[1]) }
         val enabled = parseEnabled(enabledRaw)

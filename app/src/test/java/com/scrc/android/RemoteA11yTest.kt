@@ -25,6 +25,20 @@ class RemoteA11yTest {
     }
 
     @Test
+    fun parseBriefServiceList() {
+        val brief = """
+            2 services found:
+              Service #0:
+                com.example.scan/.ScanService
+              Service #1:
+                com.google.android.marvin.talkback/.TalkBackService
+        """.trimIndent()
+        val items = RemoteA11y.parse(brief, "com.example.scan/.ScanService")
+        assertEquals(listOf("ScanService", "TalkBackService"), items.map { it.label }.sorted())
+        assertTrue(items.first { it.label == "ScanService" }.enabled)
+    }
+
+    @Test
     fun keepsEnabledServiceMissingFromDump() {
         val items = RemoteA11y.parse("", "com.foo/.Bar")
         assertEquals(1, items.size)

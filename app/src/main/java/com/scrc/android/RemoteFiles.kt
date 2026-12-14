@@ -1,6 +1,10 @@
 package com.scrc.android
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import dadb.Dadb
 import okio.buffer
 import okio.source
@@ -46,6 +50,34 @@ object RemoteFiles {
             if (withData) pushExternalData(dadb, pkg)
         }
     }
+
+    fun pullApk(context: Context, link: DeviceLink, label: String, pkg: String): Int {
+        return link.useFresh(context) { dadb ->
+            val paths = parsePmPath(dadb.shell("pm path ${shellQuote(pkg)}").allOutput)
+            check(paths.isNotEmpty()) { "没有找到安装包" }
+            val safe = label.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { pkg }
+            val tmpDir = File(context.cacheDir, "pull-$pkg").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            try {
+                paths.forEachIndexed { index, remote ->
+                    val name = localApkName(safe, remote, paths.size)
+                    val tmp = File(tmpDir, "$index.apk")
+                    dadb.pull(tmp, remote)
+                    saveDownload(context, name, tmp)
+                }
+                paths.size
+            } finally {
+                tmpDir.deleteRecursively()
+            }
+        }
+    }
+
+    internal fun parsePmPath(raw: String): List<String> = raw.lineSequence()
+        .map { it.trim().removePrefix("package:") }
+        .filter { it.startsWith("/") }
+        .toList()
 
     fun openApp(context: Context, link: DeviceLink, pkg: String) {
         link.use(context) { dadb ->
@@ -106,6 +138,36 @@ object RemoteFiles {
     @Suppress("DEPRECATION")
     private fun archivePackage(context: Context, file: File): String? =
         context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)?.packageName
+
+    private fun localApkName(label: String, remote: String, count: Int): String {
+        if (count == 1) return "$label.apk"
+        val part = remote.substringAfterLast('/').removeSuffix(".apk")
+        val suffix = if (part.isBlank() || part == "base") "" else "-$part"
+        return "$label$suffix.apk"
+    }
+
+    private fun saveDownload(context: Context, name: String, file: File) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("无法写入下载目录")
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            } ?: error("无法写入下载目录")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+        } else {
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            dir.mkdirs()
+            file.copyTo(File(dir, name), overwrite = true)
+        }
+    }
 
     private fun lastLine(text: String) = text.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
 }

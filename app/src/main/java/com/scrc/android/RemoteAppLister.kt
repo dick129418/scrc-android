@@ -27,6 +27,8 @@ object RemoteAppLister {
             }
         }
 
+    fun listOn(context: Context, dadb: Dadb): List<DeviceApp> = listApps(context, dadb)
+
     private fun listApps(context: Context, dadb: Dadb): List<DeviceApp> {
         ScrcpyServerFiles.push(context, dadb)
         // cleanup=false：list 模式若 cleanup=true 会删除 jar，影响后续投屏

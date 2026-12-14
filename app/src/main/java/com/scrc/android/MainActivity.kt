@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
             pickFileLauncher.launch("*/*")
         }
         binding.btnInstallLocal.setOnClickListener { pickLocalApp() }
+        binding.btnPullRemote.setOnClickListener { pickRemoteApp() }
         binding.btnCancelFile.setOnClickListener {
             fileCancelled = true
             DeviceLink.current?.cancelTransfer()
@@ -553,6 +554,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun pickRemoteApp() {
+        val link = requireLink() ?: return
+        if (!ensureIdle()) return
+        fileCancelled = false
+        setFileBusy(true, getString(R.string.file_listing_remote))
+        fileJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    link.useFresh(applicationContext) { dadb ->
+                        RemoteAppLister.listOn(applicationContext, dadb)
+                    }
+                }
+            }
+            if (fileCancelled) {
+                setFileBusy(false, getString(R.string.file_cancelled))
+                return@launch
+            }
+            result.onSuccess { apps ->
+                fileJob = null
+                setFileBusy(false, "")
+                if (apps.isEmpty()) {
+                    Toast.makeText(this@MainActivity, R.string.app_list_empty, Toast.LENGTH_SHORT).show()
+                    return@onSuccess
+                }
+                showAppPicker(R.string.action_pull_remote, apps) { pullRemote(link, it) }
+            }.onFailure {
+                fileJob = null
+                showFileFailure(link, it)
+            }
+        }
+    }
+
+    private fun pullRemote(link: DeviceLink, app: DeviceApp) {
+        if (!linkAlive || DeviceLink.current !== link) return
+        if (fileJob?.isActive == true) {
+            Toast.makeText(this, R.string.action_busy, Toast.LENGTH_SHORT).show()
+            return
+        }
+        fileCancelled = false
+        setFileBusy(true, getString(R.string.file_pulling))
+        fileJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { RemoteFiles.pullApk(applicationContext, link, app.name, app.packageName) }
+            }
+            if (fileCancelled) {
+                setFileBusy(false, getString(R.string.file_cancelled))
+                return@launch
+            }
+            result.onSuccess { count ->
+                val status = if (count <= 1) {
+                    getString(R.string.file_pulled)
+                } else {
+                    getString(R.string.file_pulled_many, count)
+                }
+                setFileBusy(false, status)
+            }.onFailure { showFileFailure(link, it) }
+        }
+    }
+
     private fun pickLocalApp() {
         val link = requireLink() ?: return
         if (!ensureIdle()) return
@@ -639,6 +699,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnCancelFile.isVisible = busy
         binding.btnPickFile.isEnabled = !busy
         binding.btnInstallLocal.isEnabled = !busy
+        binding.btnPullRemote.isEnabled = !busy
         binding.textFileStatus.text = status
         applyPanels()
     }
