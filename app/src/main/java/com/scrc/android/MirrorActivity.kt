@@ -121,16 +121,8 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         binding.btnKeyboard.setOnClickListener {
             if (keyboardOpen) hideKeyboardPanel() else showKeyboardPanel()
         }
-        binding.btnDisconnect.setOnClickListener {
-            userStopping = true
-            mainHandler.removeCallbacks(autoCollapseRunnable)
-            mainHandler.removeCallbacks(reconnectRunnable)
-            mainHandler.removeCallbacks(statsRunnable)
-            clipboardBridge?.stop()
-            session?.stop()
-            session = null
-            finish()
-        }
+        binding.btnLockDisconnect.setOnClickListener { disconnect(screenOff = true) }
+        binding.btnDisconnect.setOnClickListener { disconnect(screenOff = false) }
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -157,6 +149,17 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         )
         startSession()
         scheduleAutoCollapse()
+    }
+
+    private fun disconnect(screenOff: Boolean) {
+        userStopping = true
+        mainHandler.removeCallbacks(autoCollapseRunnable)
+        mainHandler.removeCallbacks(reconnectRunnable)
+        mainHandler.removeCallbacks(statsRunnable)
+        clipboardBridge?.stop()
+        session?.stop(screenOff)
+        session = null
+        finish()
     }
 
     private fun setupPipButton() {

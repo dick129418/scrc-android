@@ -198,14 +198,14 @@ class ScrcpySession(
         }
     }
 
-    fun stop() {
-        stopInternal(null)
+    fun stop(screenOff: Boolean = false) {
+        stopInternal(null, screenOff)
     }
 
     private fun createDadb(keyPair: AdbKeyPair): Dadb =
         Dadb.create(host, port, keyPair, connectTimeout = 10_000, socketTimeout = 0)
 
-    private fun stopInternal(error: String?) {
+    private fun stopInternal(error: String?, screenOff: Boolean = false) {
         if (!running.getAndSet(false) && error == null) return
         running.set(false)
         videoJob?.cancel()
@@ -214,9 +214,9 @@ class ScrcpySession(
         controlJob = null
         shellDrainJob?.cancel()
         shellDrainJob = null
-        // 服务端 cleanup 也会恢复，这里主动亮屏更稳妥
+        // 普通断开恢复亮屏。锁屏断开先灭屏，等服务端 cleanup 结束后再补一次休眠。
         try {
-            controlWriter?.setDisplayPowerSync(true)
+            controlWriter?.setDisplayPowerSync(!screenOff)
         } catch (_: Exception) {
         }
         controlWriter?.close()
@@ -237,8 +237,21 @@ class ScrcpySession(
         videoStream = null
         controlStream = null
         shellStream = null
-        // 先恢复息屏策略，再关 ADB
+        // 先恢复息屏策略，再关 ADB。服务端 cleanup 会把屏幕重新点亮，所以要在它之后再休眠。
+        if (screenOff) {
+            try {
+                Thread.sleep(400)
+            } catch (_: InterruptedException) {
+            }
+        }
         restoreStayAwake(dataDadb)
+        if (screenOff) {
+            try {
+                dataDadb?.shell("input keyevent KEYCODE_SLEEP")
+            } catch (e: Exception) {
+                Log.w(TAG, "screen off failed: ${e.message}")
+            }
+        }
         val shared = dataDadb != null && dataDadb === shellDadb
         try {
             dataDadb?.close()

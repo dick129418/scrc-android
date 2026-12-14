@@ -38,6 +38,7 @@
     <string name="hint_power_save">关闭被控手机物理屏幕背光，投屏与触控仍可用</string>
     <string name="cd_float_dot">展开投屏控制</string>
     <string name="action_disconnect">断开</string>
+    <string name="action_lock_disconnect">锁屏并断开</string>
     <string name="action_keyboard">键盘</string>
     <string name="action_pip">画中画</string>
     <string name="status_stats_fmt">%1$s · %2$dfps · %3$dms</string>
