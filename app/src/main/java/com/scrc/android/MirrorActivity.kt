@@ -48,6 +48,7 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         const val EXTRA_MAX_FPS = "max_fps"
         const val EXTRA_VIDEO_CODEC = "video_codec"
         const val EXTRA_LOW_LATENCY = "low_latency"
+        const val EXTRA_TLS = "tls"
         private const val KEY_POWER_SAVE = "power_save"
         private const val KEY_AUDIO = "audio"
         private const val AUTO_COLLAPSE_MS = 3_000L
@@ -158,6 +159,7 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
             videoCodec = intent.getStringExtra(EXTRA_VIDEO_CODEC)
                 ?: VideoCodecOption.H264.serverValue,
             lowLatencyEncode = intent.getBooleanExtra(EXTRA_LOW_LATENCY, false),
+            tls = intent.getBooleanExtra(EXTRA_TLS, false),
         )
         startSession()
         scheduleAutoCollapse()
@@ -280,7 +282,13 @@ class MirrorActivity : AppCompatActivity(), SurfaceHolder.Callback, ScrcpySessio
         val host = intent.getStringExtra(EXTRA_HOST).orEmpty()
         val port = intent.getIntExtra(EXTRA_PORT, 5555)
         if (host.isNotEmpty()) {
-            ConnectionHistoryStore.from(this).remember(host, port, deviceName, incrementLaunch = false)
+            ConnectionHistoryStore.from(this).remember(
+                host,
+                port,
+                deviceName,
+                incrementLaunch = false,
+                tls = intent.getBooleanExtra(EXTRA_TLS, false),
+            )
         }
         runOnUiThread {
             reconnectAttempt = 0

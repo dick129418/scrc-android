@@ -95,6 +95,13 @@
     <string name="action_scan_cancel">取消</string>
     <string name="action_otg_activate">OTG 激活</string>
     <string name="action_otg_mirror">OTG 连接</string>
+    <string name="action_wireless_pair">无线配对</string>
+    <string name="title_wireless_pair">无线调试</string>
+    <string name="pair_help">在对方手机打开「开发者选项 → 无线调试 → 使用配对码配对设备」，把 6 位数字填在这里。已经配对过的，留空直接连接。</string>
+    <string name="hint_pair_code">6 位配对码</string>
+    <string name="pair_searching">正在寻找打开了无线调试的手机…</string>
+    <string name="pair_working">正在连接…</string>
+    <string name="action_pair_connect">连接</string>
     <string name="hint_otg_activate">OTG：激活=开无线调试；连接=用 USB 连上这台设备</string>
     <string name="otg_success">已开启无线 ADB（端口 %1$d）。请拔掉 OTG 线后连接投屏</string>
     <string name="otg_success_host">已开启无线 ADB：%1$s:%2$d。请拔掉 OTG 线后连接投屏</string>
@@ -102,7 +109,7 @@
     <string name="otg_busy">正在 OTG 激活…</string>
     <string name="otg_mirror_busy">正在通过 OTG 连接…</string>
     <string name="action_remove_history">删除历史</string>
-    <string name="status_idle">输入 IP:端口，或用扫描 / OTG</string>
+    <string name="status_idle">输入 IP:端口，或用扫描 / 无线配对 / OTG</string>
     <string name="help_text">先连接设备。连通后可以投屏、传文件，或开关对方的无障碍。</string>
     <string name="label_discovered">扫描结果</string>
     <string name="label_history">历史</string>
@@ -115,4 +122,6 @@
     <string name="discovered_secondary">端口 %1$d · 点击连接</string>
     <string name="history_secondary">端口 %1$d · 点击连接</string>
     <string name="history_secondary_named">%1$s · 端口 %2$d · 点击连接</string>
+    <string name="history_secondary_wireless">无线调试 · 点击连接</string>
+    <string name="history_secondary_wireless_named">%1$s · 无线调试 · 点击连接</string>
 </resources>

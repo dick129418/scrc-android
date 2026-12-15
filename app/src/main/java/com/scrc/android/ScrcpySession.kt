@@ -252,7 +252,8 @@ class ScrcpySession(
     }
 
     private fun createDadb(keyPair: AdbKeyPair): Dadb =
-        Dadb.create(host, port, keyPair, connectTimeout = 10_000, socketTimeout = 0)
+        if (config.tls) AdbTls.connect(host, port, keyPair)
+        else Dadb.create(host, port, keyPair, connectTimeout = 10_000, socketTimeout = 0)
 
     private fun stopInternal(error: String?, screenOff: Boolean = false) {
         if (!running.getAndSet(false) && error == null) return

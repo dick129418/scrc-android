@@ -20,6 +20,7 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.core.view.isVisible
@@ -131,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnScan.setOnClickListener {
             if (scanJob?.isActive == true) cancelScan() else startScan()
         }
+        binding.btnWirelessPair.setOnClickListener { startWirelessPair() }
         binding.btnStartMirror.setOnClickListener { startMirrorFromTab() }
         binding.btnDropLink.setOnClickListener { dropLink() }
         binding.textConnected.setOnClickListener {
@@ -235,7 +237,7 @@ class MainActivity : AppCompatActivity() {
     private fun onConnected(link: DeviceLink) {
         DeviceLink.hold(link)
         if (!link.usb && link.host.isNotBlank()) {
-            historyStore.remember(link.host, link.port, link.name)
+            historyStore.remember(link.host, link.port, link.name, tls = link.tls)
             renderHistory()
         }
         showTabs = true
@@ -294,6 +296,7 @@ class MainActivity : AppCompatActivity() {
     private fun setConnectBusy(busy: Boolean) {
         binding.btnConnect.isEnabled = !busy
         binding.btnScan.isEnabled = !busy
+        binding.btnWirelessPair.isEnabled = !busy
         binding.btnOtgActivate.isEnabled = !busy
         binding.btnOtgMirror.isEnabled = !busy
     }
@@ -399,12 +402,12 @@ class MainActivity : AppCompatActivity() {
         rememberUnlockPassword(link.usb)
         persistPrefs(
             host = link.host.ifBlank { null },
-            port = if (link.usb) null else link.port,
+            port = if (link.usb || link.tls) null else link.port,
             customMax = custom,
             powerSave = powerSave,
         )
         if (appMode) {
-            loadAppsAndPick(maxSize, video, powerSave, link.host, if (link.usb) 5555 else link.port, link.usb)
+            loadAppsAndPick(maxSize, video, powerSave, link.host, if (link.usb) 5555 else link.port, link.usb, link.tls)
         } else {
             launchMirror(
                 SessionConfig(
@@ -416,6 +419,7 @@ class MainActivity : AppCompatActivity() {
                     maxFps = video.maxFps,
                     videoCodec = video.videoCodec.serverValue,
                     lowLatencyEncode = video.lowLatencyEncode,
+                    tls = link.tls,
                 ),
                 powerSave,
             )
@@ -429,6 +433,7 @@ class MainActivity : AppCompatActivity() {
         host: String = "",
         port: Int = 5555,
         usb: Boolean = false,
+        tls: Boolean = false,
     ) {
         if (appListJob?.isActive == true) return
         binding.btnStartMirror.isEnabled = false
@@ -437,7 +442,7 @@ class MainActivity : AppCompatActivity() {
             val result = runCatching {
                 AppLaunchStore.from(this@MainActivity).sort(
                     if (usb) RemoteAppLister.listAppsUsb(applicationContext)
-                    else RemoteAppLister.listApps(applicationContext, host, port),
+                    else RemoteAppLister.listApps(applicationContext, host, port, tls),
                 )
             }
             binding.btnStartMirror.isEnabled = linkAlive
@@ -470,6 +475,7 @@ class MainActivity : AppCompatActivity() {
                         maxFps = video.maxFps,
                         videoCodec = video.videoCodec.serverValue,
                         lowLatencyEncode = video.lowLatencyEncode,
+                        tls = tls,
                     ),
                     powerSave,
                 )
@@ -518,6 +524,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(MirrorActivity.EXTRA_MAX_FPS, config.maxFps)
                 putExtra(MirrorActivity.EXTRA_VIDEO_CODEC, config.videoCodec)
                 putExtra(MirrorActivity.EXTRA_LOW_LATENCY, config.lowLatencyEncode)
+                putExtra(MirrorActivity.EXTRA_TLS, config.tls)
             },
         )
     }
@@ -984,6 +991,104 @@ class MainActivity : AppCompatActivity() {
         passwordStore.save(key, binding.inputUnlockPassword.text?.toString().orEmpty())
     }
 
+    private fun connectWirelessKnown(host: String) {
+        if (!ensureIdle()) return
+        setConnectBusy(true)
+        binding.textStatus.setText(R.string.pair_searching)
+        connectJob = lifecycleScope.launch {
+            val result = runCatching {
+                val port = WirelessDiscovery.findConnectPort(applicationContext, host)
+                withContext(Dispatchers.IO) { DeviceLink.openTls(applicationContext, host, port) }
+            }
+            setConnectBusy(false)
+            connectJob = null
+            result.onSuccess { onConnected(it) }.onFailure {
+                binding.textStatus.text = friendlyConnect(it)
+                Toast.makeText(this@MainActivity, binding.textStatus.text, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun startWirelessPair() {
+        if (!ensureIdle()) return
+        val dialogView = layoutInflater.inflate(R.layout.dialog_wireless_pair, null)
+        val status = dialogView.findViewById<TextView>(R.id.textPairStatus)
+        val input = dialogView.findViewById<EditText>(R.id.inputPairCode)
+        val discovery = WirelessDiscovery(this)
+        var done = false
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.title_wireless_pair)
+            .setView(dialogView)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.action_pair_connect, null)
+            .create()
+        dialog.setOnShowListener {
+            discovery.start { peers ->
+                runOnUiThread {
+                    status.text = if (peers.isEmpty()) {
+                        getString(R.string.pair_searching)
+                    } else {
+                        peers.joinToString("\n") { peer ->
+                            val state = if (peer.pairPort > 0) "正在配对" else "无线调试"
+                            "$state · ${peer.host}"
+                        }
+                    }
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val code = input.text?.toString().orEmpty()
+                val peer = runCatching { pickWirelessPeer(discovery.snapshot(), code) }.getOrElse {
+                    status.text = it.message
+                    return@setOnClickListener
+                }
+                val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                button.isEnabled = false
+                status.setText(R.string.pair_working)
+                setConnectBusy(true)
+                var opened: DeviceLink? = null
+                connectJob = lifecycleScope.launch {
+                    val result = try {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                WirelessDebug.connect(applicationContext, peer, code) { discovery.snapshot() }
+                                    .also { opened = it }
+                            }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        opened?.close()
+                        throw e
+                    }
+                    if (!dialog.isShowing) {
+                        opened?.close()
+                        connectJob = null
+                        setConnectBusy(false)
+                        return@launch
+                    }
+                    connectJob = null
+                    setConnectBusy(false)
+                    result.onSuccess { link ->
+                        done = true
+                        dialog.dismiss()
+                        onConnected(link)
+                    }.onFailure {
+                        opened?.close()
+                        button.isEnabled = true
+                        status.text = it.message ?: "连接失败"
+                    }
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            discovery.close()
+            if (!done) {
+                connectJob?.cancel()
+                connectJob = null
+                setConnectBusy(false)
+            }
+        }
+        dialog.show()
+    }
+
     private fun startScan() {
         val inputPort = binding.inputPort.text?.toString()?.toIntOrNull()
         val ports = buildSet {
@@ -1057,10 +1162,15 @@ class MainActivity : AppCompatActivity() {
             row.findViewById<TextView>(R.id.textPrimary).text = entry.host
             row.findViewById<TextView>(R.id.textSecondary).apply {
                 visibility = View.VISIBLE
-                text = if (entry.deviceName.isNullOrBlank()) {
-                    getString(R.string.history_secondary, entry.port)
-                } else {
-                    getString(R.string.history_secondary_named, entry.deviceName, entry.port)
+                text = when {
+                    entry.tls && entry.deviceName.isNullOrBlank() ->
+                        getString(R.string.history_secondary_wireless)
+                    entry.tls ->
+                        getString(R.string.history_secondary_wireless_named, entry.deviceName)
+                    entry.deviceName.isNullOrBlank() ->
+                        getString(R.string.history_secondary, entry.port)
+                    else ->
+                        getString(R.string.history_secondary_named, entry.deviceName, entry.port)
                 }
             }
             row.findViewById<ImageButton>(R.id.btnRemove).apply {
@@ -1070,7 +1180,9 @@ class MainActivity : AppCompatActivity() {
                     renderHistory()
                 }
             }
-            row.setOnClickListener { connectWifi(entry.host, entry.port) }
+            row.setOnClickListener {
+                if (entry.tls) connectWirelessKnown(entry.host) else connectWifi(entry.host, entry.port)
+            }
             binding.listHistory.addView(row)
         }
     }

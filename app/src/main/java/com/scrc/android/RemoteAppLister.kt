@@ -11,12 +11,15 @@ import java.util.Locale
 object RemoteAppLister {
     private const val TAG = "RemoteAppLister"
 
-    suspend fun listApps(context: Context, host: String, port: Int): List<DeviceApp> =
+    suspend fun listApps(context: Context, host: String, port: Int, tls: Boolean = false): List<DeviceApp> =
         withContext(Dispatchers.IO) {
             val keyPair = AdbKeyStore.getOrCreate(context)
-            Dadb.create(host, port, keyPair, connectTimeout = 10_000, socketTimeout = 60_000).use { dadb ->
-                listApps(context, dadb)
+            val dadb = if (tls) {
+                AdbTls.connect(host, port, keyPair, readTimeoutMs = 60_000)
+            } else {
+                Dadb.create(host, port, keyPair, connectTimeout = 10_000, socketTimeout = 60_000)
             }
+            dadb.use { listApps(context, it) }
         }
 
     suspend fun listAppsUsb(context: Context): List<DeviceApp> =

@@ -64,4 +64,5 @@ dependencies {
         exclude(group = "org.junit.jupiter")
         exclude(group = "org.junit.platform")
     }
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
 }

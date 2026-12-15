@@ -17,6 +17,7 @@ data class SessionConfig(
     val maxFps: Int = 0,
     val videoCodec: String = VideoCodecOption.H264.serverValue,
     val lowLatencyEncode: Boolean = false,
+    val tls: Boolean = false,
 ) {
     val isAppMode: Boolean get() = !newDisplay.isNullOrBlank()
 }

@@ -14,6 +14,7 @@ data class HistoryEntry(
     val lastUsedAt: Long,
     val deviceName: String? = null,
     val launchCount: Int = 0,
+    val tls: Boolean = false,
 ) {
     val address: String get() = "$host:$port"
 }
@@ -36,6 +37,7 @@ class ConnectionHistoryStore(private val prefs: SharedPreferences) {
                             lastUsedAt = obj.optLong("lastUsedAt", 0L),
                             deviceName = obj.optString("deviceName").takeIf { it.isNotBlank() },
                             launchCount = obj.optInt("launchCount", 0).coerceAtLeast(0),
+                            tls = obj.optBoolean("tls", false),
                         ),
                     )
                 }
@@ -50,13 +52,16 @@ class ConnectionHistoryStore(private val prefs: SharedPreferences) {
         port: Int,
         deviceName: String? = null,
         incrementLaunch: Boolean = true,
+        tls: Boolean = false,
     ) {
         val normalizedHost = host.trim()
         if (normalizedHost.isEmpty() || port !in 1..65535) return
 
         val now = System.currentTimeMillis()
         val existing = load().toMutableList()
-        val index = existing.indexOfFirst { it.host == normalizedHost && it.port == port }
+        val index = existing.indexOfFirst {
+            it.host == normalizedHost && it.tls == tls && (tls || it.port == port)
+        }
         val previous = if (index >= 0) existing.removeAt(index) else null
 
         existing.add(
@@ -67,6 +72,7 @@ class ConnectionHistoryStore(private val prefs: SharedPreferences) {
                 lastUsedAt = now,
                 deviceName = deviceName?.takeIf { it.isNotBlank() } ?: previous?.deviceName,
                 launchCount = (previous?.launchCount ?: 0) + if (incrementLaunch) 1 else 0,
+                tls = tls,
             ),
         )
 
@@ -89,6 +95,7 @@ class ConnectionHistoryStore(private val prefs: SharedPreferences) {
                     if (!entry.deviceName.isNullOrBlank()) {
                         put("deviceName", entry.deviceName)
                     }
+                    if (entry.tls) put("tls", true)
                 },
             )
         }
