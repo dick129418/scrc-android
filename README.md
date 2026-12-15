@@ -1,8 +1,16 @@
 # Scrcpy Android
 
-Android → Android 投屏控制端（方案 A）：控制手机安装本 APK，通过无线 ADB 推送并启动官方 `scrcpy-server`，实现镜像与触控。
+Android → Android 投屏控制端：控制手机装本 APK，经无线 ADB 推送官方 `scrcpy-server`，镜像、触控、传文件。
 
 基于 **scrcpy 4.1** 协议 + [dadb](https://github.com/mobile-dev-inc/dadb)。
+
+## 下载安装（推荐）
+
+到 [Releases](https://github.com/dick129418/scrc-android/releases) 下载最新 `Scrcpy-Android-*.apk`，装到**控制手机**。
+
+被控手机**不用装**本 App，只需打开无线调试（或 OTG / 电脑开一次 `5555`）。
+
+小米等机型若装不上：开发者选项里打开「USB 安装」，按弹窗允许。
 
 ## 使用前准备（被控手机）
 
@@ -37,11 +45,15 @@ adb connect <被控手机IP>:5555
 
 ## 使用（控制手机）
 
-1. 用 Android Studio 打开本项目，运行到控制手机
-2. 输入被控手机 IP 与端口（默认 `5555`）
-3. 点「连接并投屏」
-4. 被控端弹出授权时点允许
-5. 在画面上触控；底部可返回 / Home / 断开
+1. 安装 Releases 里的 APK
+2. 用「无线配对」连上被控机，或手动填 IP / 端口后点「连接」
+3. 被控端弹出授权时点允许
+4. 在「投屏」页开始镜像；触控画面，悬浮窗可返回 / Home / 断开
+5. 「文件传输」可互传 APK；「无障碍」可查看对方已启用的无障碍服务
+
+可选：被控端黑屏省电、声音转发（被控 Android 11+）、性能档位、连接时自动解锁。
+
+更细的步骤与排错见 [使用指南.md](使用指南.md)。
 
 ## 工程说明
 
@@ -50,17 +62,21 @@ adb connect <被控手机IP>:5555
 | `ScrcpySession` | dadb 连接、推送 server、建链、收流 |
 | `VideoDecoder` | MediaCodec 硬解 H.264/H.265 |
 | `ControlMessageWriter` | 触控 / 按键注入 |
+| `WirelessPairing` / `WirelessDiscovery` | 无线调试配对与端口发现 |
 | `assets/scrcpy-server-v4.1` | 官方服务端（须与协议版本一致） |
 
-## 构建
+## 自行构建
 
 ```bash
-# Windows 示例
-set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
-gradlew.bat assembleDebug
+# Linux / macOS（需 JDK 17+、Android SDK）
+./gradlew assembleRelease
+# APK：app/build/outputs/apk/release/app-release.apk
+
+# Windows
+gradlew.bat assembleRelease
 ```
 
-APK：`app/build/outputs/apk/debug/app-debug.apk`
+开发机一键装到指定设备：改 `build-and-install.sh`（或 Windows 的 `build-and-install-161.ps1`）里的变量后执行。
 
 ## 限制
 
